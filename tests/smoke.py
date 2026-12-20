@@ -26,6 +26,7 @@ home = tempfile.mkdtemp(prefix="nython-smoke-")
 env = dict(os.environ, HOME=home, NYTHON_HOME=os.path.join(home, ".nython"),
            NYTHON_AUTOINSTALL="no", PYTHONPATH="")
 failed = []
+POOL_TIMEOUT = 90
 
 
 def kill_tree(p):
@@ -68,7 +69,7 @@ def run(*a, input=None, timeout=120, extra_env=None):
 
 
 def check(name, ok, detail=""):
-    print(("  ok    " if ok else "  FAIL  ") + name + ("" if ok else "   -> " + detail.strip()[:300]), flush=True)
+    print(("  ok    " if ok else "  FAIL  ") + name + ("" if ok else "   -> " + detail.strip()[-2500:]), flush=True)
     if not ok:
         failed.append(name)
 
@@ -107,11 +108,19 @@ write("t_child.py", "import sys, subprocess\n"
       "r = subprocess.run([sys.executable, '-c', \"print('child', 1+1)\"], capture_output=True, text=True, timeout=45)\n"
       "print(r.stdout.strip(), r.stderr[-300:])\n")
 r = run("t_child.py", timeout=60); check("sys.executable starts nython again", "child 2" in r.stdout, r.stdout + r.stderr)
-write("t_pool.py", "import multiprocessing as mp\n"
+write("t_pool.py", "import faulthandler, logging, multiprocessing as mp, os, sys\n"
+      "faulthandler.dump_traceback_later(%d, exit=True)      # a hang prints every thread's stack to stderr\n"
+      "def say(*a): print(*a, file=sys.stderr, flush=True)\n"
       "def sq(x): return x * x\n"
+      "def up(): say('worker', os.getpid(), 'up')\n"
       "if __name__ == '__main__':\n"
-      "    with mp.get_context('spawn').Pool(2) as pool: print('pool', pool.map(sq, range(5)))\n")
-r = run("t_pool.py", timeout=90); check("multiprocessing (spawn) Pool", "pool [0, 1, 4, 9, 16]" in r.stdout, r.stdout + r.stderr)
+      "    mp.log_to_stderr(logging.INFO)\n"
+      "    say('parent', os.getpid(), 'creating the pool')\n"
+      "    pool = mp.get_context('spawn').Pool(2, initializer=up)\n"
+      "    say('pool created')\n"
+      "    print('pool', pool.map(sq, range(5)), flush=True)\n"
+      "    pool.close(); pool.join(); say('pool closed')\n" % (POOL_TIMEOUT - 25))
+r = run("t_pool.py", timeout=POOL_TIMEOUT); check("multiprocessing (spawn) Pool", "pool [0, 1, 4, 9, 16]" in r.stdout, r.stdout + r.stderr)
 write("t_proc.py", "import multiprocessing as mp\n"
       "if __name__ == '__main__':\n"
       "    ctx = mp.get_context('spawn'); q = ctx.Queue(); pr = ctx.Process(target=q.put, args=('via process',)); pr.start()\n"
