@@ -206,7 +206,9 @@ def nuitka_command(a, target, stamp, outdir):
             "--product-name=nython", "--file-version=" + stamp, "--product-version=" + stamp,
             "--file-description=nython - native Python"]
     if target == "windows":
-        cmd.append("--windows-console-mode=force")
+        # "force" opens a new console window when the parent has none (CI, services, subprocess pipes) and then writes
+        # there instead of into the caller's pipes; "attach" uses the caller's console or handles like python.exe does.
+        cmd.append("--windows-console-mode=" + a.console_mode)
     if not folder and not a.no_cache:
         # Unpack once into a cache folder instead of a fresh temp folder per start: later starts take ~50 ms.
         if "{CACHE_DIR}" in text:
@@ -228,6 +230,8 @@ def main():
     ap.add_argument("--out", default="dist", help="output folder (dist/nython-<os>-<arch>/)")
     ap.add_argument("--install", action=argparse.BooleanOptionalAction, default=True,
                     help="pip-install missing build requirements (default; --no-install to only report them)")
+    ap.add_argument("--console-mode", choices=("attach", "force", "disable"), default="attach",
+                    help="Windows only: how the console is handled (attach = use the caller's console/pipes)")
     ap.add_argument("--no-cache", action="store_true", help="onefile: unpack into a fresh temp folder on every start")
     ap.add_argument("--clean", action="store_true", help="delete build/ first")
     ap.add_argument("--jobs", type=int, default=0, help="parallel C compiler jobs (0 = Nuitka's default)")

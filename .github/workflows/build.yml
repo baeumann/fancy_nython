@@ -62,12 +62,18 @@ jobs:
         run: |
           set +e
           exe=$(cat build/result.txt)
-          echo "binary: $exe"
-          ls -la "$exe"
-          "$exe" --nython-version </dev/null; echo "exit code: $?"
-          "$exe" -c "print('hello from nython')" </dev/null; echo "exit code: $?"
+          folder="$(dirname "$exe")/nython-folder"
+          echo "binary: $exe"; ls -la "$exe"
+          for e in "$exe" "$folder"/nython.exe "$folder"/nython.bin; do
+            [ -f "$e" ] || continue
+            echo "== $e"
+            "$e" --nython-version </dev/null >out.txt 2>err.txt; echo "--nython-version: exit $?"; cat out.txt err.txt
+            "$e" -c "print('hello from nython')" </dev/null >out.txt 2>err.txt; echo "-c: exit $?"; cat out.txt err.txt
+          done
+          exit 0
 
       - name: Test the binary
+        id: test
         shell: bash
         run: |
           exe=$(cat build/result.txt)
@@ -79,6 +85,7 @@ jobs:
           python tests/smoke.py "$exe" $imports --network
 
       - name: Test the folder build
+        if: success() || failure()
         shell: bash
         run: |
           folder="$(dirname "$(cat build/result.txt)")/nython-folder"
