@@ -127,16 +127,38 @@ NoNewPrivileges=yes
 WantedBy=multi-user.target
 ```
 
-The onefile binary unpacks itself once into `~/.cache/nython/<build>` (or `$XDG_CACHE_HOME`). A service without a
-usable `HOME` should use the **folder** build (`python build.py --mode folder`): the same program as a directory
-with nothing to unpack, which also starts fastest.
+For services use the **folder** build. Each release has two archives per platform: `nython-<platform>` (one file,
+handy for cron jobs and scripts) and `nython-<platform>-folder` (a directory, `nython/nython` or `nython/nython.bin`
+inside, nothing to unpack, fastest start). Reason: the onefile launcher is a small parent process, and when systemd
+sends SIGTERM it turns it into SIGINT, so your script sees a `KeyboardInterrupt` (exit code 130) and a
+`signal.signal(SIGTERM, ...)` handler never runs. The folder build receives SIGTERM directly, so graceful shutdown works as it does with
+normal Python. The onefile binary also unpacks itself once into `~/.cache/nython/<build>` (or `$XDG_CACHE_HOME`), which
+needs a usable `HOME`.
+
+## Web servers and HTTPS
+
+nython runs ordinary Python, so web servers work. Tested with the built binary on Linux:
+
+- the standard library: `http.server` / `ThreadingHTTPServer` wrapped with `ssl` (TLS), and `python -m http.server`
+- `nython pip install fastapi uvicorn`, which pulls in pydantic with its compiled extension (a native wheel), then
+  `uvicorn.run(app, ssl_keyfile=..., ssl_certfile=...)`: GET, POST and request validation all work over TLS
+
+Not tested (they may work, they have not been tried): Django/Flask/aiohttp stacks, gunicorn with forked workers,
+Let's Encrypt clients such as certbot. Packages with compiled extensions install from PyPI wheels, so they need a
+wheel for your platform; packages that only ship source (sdist) cannot be installed because there is no compiler/pip
+build step.
+
+For production, put a reverse proxy (Caddy or nginx) in front for TLS certificates and port 443, and let your app
+listen on a local port. Without a proxy, binding port 443 as a non-root user needs
+`AmbientCapabilities=CAP_NET_BIND_SERVICE` in the unit file. Remember there is no container isolation: use the systemd
+sandboxing options above.
 
 ## Building
 
 ```console
 $ python build.py                    # Nuitka onefile for the machine you are on, bundle "light"
 $ python build.py --bundle none      # smallest
-$ python build.py --mode folder      # a folder instead of one file
+$ python build.py --mode folder      # only a folder (a onefile build also writes dist/<name>/nython-folder)
 $ python tests/smoke.py dist/nython-linux-x86_64/nython --network
 ```
 

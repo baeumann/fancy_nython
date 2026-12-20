@@ -623,10 +623,11 @@ def _py_fix_stdio():
         s = getattr(sys, name, None)
         if s is None:
             try:
+                os.fstat(fd)                                       # a closed / invalid handle: use the null device
                 s = open(fd, mode, encoding="utf-8", errors="replace", closefd=False,
                          buffering=-1 if mode == "r" else 1)
-            except OSError:
-                s = open(os.devnull, mode)
+            except (OSError, ValueError):
+                s = open(os.devnull, mode, encoding="utf-8")
             setattr(sys, name, s); setattr(sys, "__%s__" % name, s)
         try:
             if name == "stdin": s.reconfigure(encoding="utf-8", errors="replace")

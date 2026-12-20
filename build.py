@@ -269,8 +269,18 @@ def main():
             die("can't find the Nuitka result in %s" % (builddir / "nuitka"))
         shutil.copy2(src, dest / exe)
         result = dest / exe
+    if a.mode == "onefile":
+        # The same compile also leaves the unpacked program as a folder.  For services this is the better form:
+        # nothing to unpack at start, no cache folder, and signals (systemd's SIGTERM) reach the program directly -
+        # the onefile launcher turns SIGTERM into KeyboardInterrupt in the program it starts.
+        dist = builddir / "nuitka" / (STEM + ".dist")
+        if dist.is_dir():
+            shutil.copytree(dist, dest / (STEM + "-folder"))
+    (builddir / "result.txt").write_text(result.resolve().as_posix() + "\n", encoding="utf-8")   # for CI scripts
     mb = sum(f.stat().st_size for f in dest.rglob("*") if f.is_file()) / 1048576
     say("done: %s  (%.0f MB)" % (result, mb))
+    if a.mode == "onefile" and (dest / (STEM + "-folder")).is_dir():
+        print("also:  %s   (the same program as a folder, recommended for services)" % (dest / (STEM + "-folder")))
     print('\nTry it:   %s -c "print(\'it works\')"      and      %s --self-test' % (result, result))
 
 

@@ -14,7 +14,14 @@ ap.add_argument("--import", dest="imports", action="append", default=[], help="a
 ap.add_argument("--network", action="store_true", help="also test `pip install` and on-demand installs (needs PyPI)")
 args = ap.parse_args()
 # `exe` may be a command line: tests/smoke.py python nython.py  /  tests/smoke.py ./nython
-EXE = [os.path.abspath(x) if os.path.exists(x) else x for x in args.exe]      # the tests run in another folder
+def _resolve(x):                                       # the tests run in another folder, so paths must be absolute
+    for cand in (x, x + ".exe"):
+        if os.path.isfile(cand):
+            return os.path.abspath(cand)
+    return x
+
+
+EXE = [_resolve(x) for x in args.exe]
 home = tempfile.mkdtemp(prefix="nython-smoke-")
 env = dict(os.environ, HOME=home, USERPROFILE=home, NYTHON_HOME=os.path.join(home, ".nython"),
            NYTHON_AUTOINSTALL="no", PYTHONPATH="")
@@ -22,8 +29,11 @@ failed = []
 
 
 def run(*a, input=None, timeout=120, extra_env=None):
-    return subprocess.run(EXE + list(a), input=input, capture_output=True, text=True, timeout=timeout,
-                          env=dict(env, **(extra_env or {})), cwd=home)
+    r = subprocess.run(EXE + list(a), input=input, capture_output=True, text=True, timeout=timeout,
+                       stdin=None if input is not None else subprocess.DEVNULL,      # CI steps have no valid stdin
+                       env=dict(env, **(extra_env or {})), cwd=home)
+    r.stderr = "[exit code %s] %s" % (r.returncode, r.stderr or "")
+    return r
 
 
 def check(name, ok, detail=""):

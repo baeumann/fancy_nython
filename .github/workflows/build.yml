@@ -56,10 +56,21 @@ jobs:
           echo "BUNDLE=$BUNDLE" >> "$GITHUB_ENV"
           python build.py --bundle "$BUNDLE"
 
+      - name: Does the binary start? (diagnostics)
+        shell: bash
+        continue-on-error: true
+        run: |
+          set +e
+          exe=$(cat build/result.txt)
+          echo "binary: $exe"
+          ls -la "$exe"
+          "$exe" --nython-version </dev/null; echo "exit code: $?"
+          "$exe" -c "print('hello from nython')" </dev/null; echo "exit code: $?"
+
       - name: Test the binary
         shell: bash
         run: |
-          exe=$(ls dist/nython-*/nython dist/nython-*/nython.exe 2>/dev/null | head -1)
+          exe=$(cat build/result.txt)
           echo "testing $exe"
           imports=""
           for m in $(echo "$BUNDLE" | tr ',' ' '); do
@@ -67,23 +78,38 @@ jobs:
           done
           python tests/smoke.py "$exe" $imports --network
 
+      - name: Test the folder build
+        shell: bash
+        run: |
+          folder="$(dirname "$(cat build/result.txt)")/nython-folder"
+          exe=$(ls "$folder"/nython.bin "$folder"/nython.exe 2>/dev/null | head -1 || true)
+          echo "testing $exe"
+          python tests/smoke.py "$exe"
+
       - name: Package
         shell: bash
         run: |
-          d=$(ls -d dist/nython-*/)
+          exe=$(cat build/result.txt)
+          folder="$(dirname "$exe")/nython-folder"
           name=nython-${{ matrix.name }}
-          mkdir pkg && cp "$d"/nython* pkg/ && cp README.md LICENSE pkg/
-          if [ "${{ matrix.archive }}" = "zip" ]; then
-            (cd pkg && 7z a -tzip "../$name.zip" . >/dev/null)
-          else
-            tar -C pkg -czf "$name.tar.gz" .
+          pack() {     # pack DIR ARCHIVE-BASENAME
+            if [ "${{ matrix.archive }}" = "zip" ]; then (cd "$1" && 7z a -tzip "$GITHUB_WORKSPACE/$2.zip" . >/dev/null)
+            else tar -C "$1" -czf "$2.tar.gz" . ; fi
+          }
+          mkdir pkg && cp "$exe" README.md LICENSE pkg/
+          pack pkg "$name"
+          if [ -d "$folder" ]; then
+            mkdir pkgf && cp -r "$folder" pkgf/nython && cp README.md LICENSE pkgf/
+            pack pkgf "$name-folder"
           fi
-          ls -la "$name".*
+          ls -la nython-*
 
       - uses: actions/upload-artifact@v4
         with:
           name: nython-${{ matrix.name }}
-          path: nython-${{ matrix.name }}.*
+          path: |
+            nython-*.tar.gz
+            nython-*.zip
           if-no-files-found: error
           retention-days: 30
 
