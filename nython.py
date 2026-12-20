@@ -50,15 +50,18 @@ def _bundle_hints():
 
 def _self_exe():
     """What to re-launch: the built binary, or the interpreter that runs the source.
-    sys.executable is not always usable: a Nuitka onefile build reports a made-up path inside its unpack
-    folder, while sys._base_executable / sys.orig_argv[0] still name the real file."""
+    A Nuitka build reports a made-up sys.executable inside its unpack folder (on macOS that file exists but is not
+    executable), while sys._base_executable / sys.orig_argv[0] still name the real file: use those first when frozen."""
     orig = getattr(sys, "orig_argv", None) or [None]
-    for c in (sys.executable, getattr(sys, "_base_executable", None), orig[0], sys.argv[0]):
+    cands = [getattr(sys, "_base_executable", None), orig[0], sys.executable, sys.argv[0]]
+    if not FROZEN:
+        cands = [sys.executable] + cands
+    for c in cands:
         if not c:
             continue
         if not os.path.dirname(c):                       # a bare name typed in a shell
             c = shutil.which(c) or c
-        if os.path.isfile(c):
+        if os.path.isfile(c) and os.access(c, os.X_OK):
             return os.path.abspath(c)
     return os.path.abspath(sys.argv[0])
 
