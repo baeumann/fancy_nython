@@ -843,18 +843,42 @@ def _py_cli(argv):
     return _py_guard(lambda: exec(code_obj, m.__dict__), 2)
 
 
+def _mp_fixup_main_from_path(main_path):
+    """What multiprocessing.spawn does in a child to make `__main__.func` importable: run the parent's script as
+    __mp_main__ and install the result as __main__ (same steps as the standard library, without its shortcuts)."""
+    import runpy
+    if os.path.splitext(os.path.basename(main_path))[0] == "ipython":
+        return
+    cur = sys.modules.get("__main__")
+    if getattr(cur, "__file__", None) == main_path:
+        return
+    mod = types.ModuleType("__mp_main__")
+    mod.__dict__.update(runpy.run_path(main_path, run_name="__mp_main__"))
+    sys.modules["__main__"] = sys.modules["__mp_main__"] = mod
+
+
 def _mp_child(argv):
     """Entry of a multiprocessing 'spawn' child:  <binary> --multiprocessing-fork key=value ..."""
     import multiprocessing.spawn as sp
+    log = os.environ.get("NYTHON_MP_LOG")          # debugging: on Windows a spawn child has no stderr of its own
+    if log:
+        try:
+            sys.stderr = open(log, "a", buffering=1, encoding="utf-8")
+            sys.stderr.write("[child %d] start\n" % os.getpid())
+        except OSError:
+            pass
     sys.argv = list(argv)                 # spawn_main checks it (Nuitka had scrubbed it)
     kwds = {}
     for a in argv[2:]:
         k, _, v = a.partition("=")
         kwds[k] = None if v == "None" else int(v)
-    stock = getattr(sp, "__nuitka_original_fixup_main_from_path", None)
-    if stock:        # Nuitka points __main__ at this program; the real main module is the script that was run
-        sp._fixup_main_from_path = stock
-    sp.spawn_main(**kwds)
+    sp._fixup_main_from_path = _mp_fixup_main_from_path     # Nuitka points __main__ at this program: use the script
+    try:
+        sp.spawn_main(**kwds)
+    except BaseException:
+        if log:
+            traceback.print_exc(file=sys.stderr)
+        raise
     sys.exit()
 
 

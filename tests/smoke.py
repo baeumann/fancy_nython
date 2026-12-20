@@ -114,7 +114,7 @@ write("t_child.py", "import sys, subprocess\n"
 r = run("t_child.py", timeout=60); check("sys.executable starts nython again", "child 2" in r.stdout, r.stdout + r.stderr)
 write("t_pool.py", "import faulthandler, logging, multiprocessing as mp, os, sys\n"
       "faulthandler.dump_traceback_later(%d, exit=True)      # a hang prints every thread's stack to stderr\n"
-      "def say(*a): print(*a, file=sys.stderr, flush=True)\n"
+      "def say(*a):\n    print(*a, file=sys.stderr, flush=True)\n    open('pool.log', 'a').write(' '.join(map(str, a)) + '\\n')\n"
       "def sq(x):\n    say('worker', os.getpid(), 'got', x)\n    return x * x\n"
       "def up():\n    say('worker', os.getpid(), 'up')\n    faulthandler.dump_traceback_later(%d, exit=True)\n"
       "if __name__ == '__main__':\n"
@@ -124,7 +124,12 @@ write("t_pool.py", "import faulthandler, logging, multiprocessing as mp, os, sys
       "    say('pool created')\n"
       "    print('pool', pool.map(sq, range(5)), flush=True)\n"
       "    pool.close(); pool.join(); say('pool closed')\n" % (POOL_TIMEOUT - 35, POOL_TIMEOUT - 25))
-r = run("t_pool.py", timeout=POOL_TIMEOUT); check("multiprocessing (spawn) Pool", "pool [0, 1, 4, 9, 16]" in r.stdout, r.stdout + r.stderr)
+r = run("t_pool.py", timeout=POOL_TIMEOUT, extra_env={"NYTHON_MP_LOG": os.path.join(home, "mp_child.log")})
+extra = ""
+for name in ("pool.log", "mp_child.log"):                      # spawn children on Windows have no stderr: they log to files
+    if os.path.exists(os.path.join(home, name)):
+        extra += "\n--- %s ---\n%s" % (name, open(os.path.join(home, name), errors="replace").read()[-1500:])
+check("multiprocessing (spawn) Pool", "pool [0, 1, 4, 9, 16]" in r.stdout, extra + "\n" + r.stdout + r.stderr)
 write("t_proc.py", "import multiprocessing as mp\n"
       "if __name__ == '__main__':\n"
       "    ctx = mp.get_context('spawn'); q = ctx.Queue(); pr = ctx.Process(target=q.put, args=('via process',)); pr.start()\n"
