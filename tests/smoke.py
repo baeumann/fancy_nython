@@ -23,7 +23,7 @@ def _resolve(x):                                       # the tests run in anothe
 
 EXE = [_resolve(x) for x in args.exe]
 home = tempfile.mkdtemp(prefix="nython-smoke-")
-env = dict(os.environ, HOME=home, USERPROFILE=home, NYTHON_HOME=os.path.join(home, ".nython"),
+env = dict(os.environ, HOME=home, NYTHON_HOME=os.path.join(home, ".nython"),
            NYTHON_AUTOINSTALL="no", PYTHONPATH="")
 failed = []
 

@@ -72,6 +72,12 @@ jobs:
           done
           exit 0
 
+      - name: Which environment change crashes it?
+        if: runner.os == 'Windows'
+        shell: bash
+        continue-on-error: true
+        run: python tests/diag_env.py "$(cat build/result.txt)"
+
       - name: Test the binary
         id: test
         shell: bash
