@@ -28,16 +28,47 @@ env = dict(os.environ, HOME=home, NYTHON_HOME=os.path.join(home, ".nython"),
 failed = []
 
 
+def kill_tree(p):
+    """Kill the process AND its children.  The onefile launcher is only the parent of the real program, so a plain
+    kill() would leave the child alive holding our pipes (and subprocess.run(timeout=...) would then wait forever)."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, stdin=subprocess.DEVNULL)
+        else:
+            import signal
+            os.killpg(p.pid, signal.SIGKILL)
+    except Exception:
+        pass
+    try:
+        p.kill()
+    except Exception:
+        pass
+
+
+class Result:
+    def __init__(self, returncode, stdout, stderr):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
 def run(*a, input=None, timeout=120, extra_env=None):
-    r = subprocess.run(EXE + list(a), input=input, capture_output=True, text=True, timeout=timeout,
-                       stdin=None if input is not None else subprocess.DEVNULL,      # CI steps have no valid stdin
-                       env=dict(env, **(extra_env or {})), cwd=home)
-    r.stderr = "[exit code %s] %s" % (r.returncode, r.stderr or "")
-    return r
+    p = subprocess.Popen(EXE + list(a), stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         env=dict(env, **(extra_env or {})), cwd=home, start_new_session=(os.name != "nt"))
+    try:
+        out, err = p.communicate(input, timeout=timeout)
+        rc = p.returncode
+    except subprocess.TimeoutExpired:
+        kill_tree(p)
+        try:
+            out, err = p.communicate(timeout=15)
+        except Exception:
+            out, err = "", ""
+        rc, err = "TIMEOUT after %ss" % timeout, (err or "") + "\n(killed after %s s)" % timeout
+    return Result(rc, out or "", "[exit code %s] %s" % (rc, err or ""))
 
 
 def check(name, ok, detail=""):
-    print(("  ok    " if ok else "  FAIL  ") + name + ("" if ok else "   -> " + detail.strip()[:300]))
+    print(("  ok    " if ok else "  FAIL  ") + name + ("" if ok else "   -> " + detail.strip()[:300]), flush=True)
     if not ok:
         failed.append(name)
 
@@ -81,7 +112,8 @@ r = run("--shims", os.path.join(home, "bin")); check("--shims", r.returncode == 
 
 port = 18000 + os.getpid() % 1000
 srv = subprocess.Popen(EXE + ["-m", "http.server", str(port), "--bind", "127.0.0.1"], cwd=home, env=env,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                       start_new_session=(os.name != "nt"))
 try:
     code = None
     for _ in range(40):
@@ -91,7 +123,9 @@ try:
             time.sleep(0.5)
     check("-m http.server answers", code == 200, str(code))
 finally:
-    srv.terminate(); srv.wait(timeout=10)
+    kill_tree(srv)
+    try: srv.wait(timeout=10)
+    except Exception: pass
 
 for m in args.imports:
     r = run("-c", "import %s; print('ok')" % m); check("bundled module: " + m, "ok" in r.stdout, r.stderr)

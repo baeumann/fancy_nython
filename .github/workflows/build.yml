@@ -80,6 +80,7 @@ jobs:
 
       - name: Test the binary
         id: test
+        timeout-minutes: 20
         shell: bash
         run: |
           exe=$(cat build/result.txt)
@@ -88,16 +89,17 @@ jobs:
           for m in $(echo "$BUNDLE" | tr ',' ' '); do
             case "$m" in light|common) imports="$imports --import requests --import yaml --import jinja2";; esac
           done
-          python tests/smoke.py "$exe" $imports --network
+          python -u tests/smoke.py "$exe" $imports --network
 
       - name: Test the folder build
         if: success() || failure()
+        timeout-minutes: 20
         shell: bash
         run: |
           folder="$(dirname "$(cat build/result.txt)")/nython-folder"
           exe=$(ls "$folder"/nython.bin "$folder"/nython.exe 2>/dev/null | head -1 || true)
           echo "testing $exe"
-          python tests/smoke.py "$exe"
+          python -u tests/smoke.py "$exe"
 
       - name: Package
         shell: bash

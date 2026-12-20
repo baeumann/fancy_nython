@@ -135,6 +135,10 @@ sends SIGTERM it turns it into SIGINT, so your script sees a `KeyboardInterrupt`
 normal Python. The onefile binary also unpacks itself once into `~/.cache/nython/<build>` (or `$XDG_CACHE_HOME`), which
 needs a usable `HOME`.
 
+On Windows the onefile binary needs a real user profile: CI showed it crashes at start (exit code 0xC0000409) when
+`USERPROFILE` points to a folder that has no `AppData\\Local` inside, because it unpacks into the profile's cache folder. The
+folder build has no such dependency.
+
 ## Web servers and HTTPS
 
 nython runs ordinary Python, so web servers work. Tested with the built binary on Linux:
