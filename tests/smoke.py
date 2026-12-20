@@ -68,8 +68,12 @@ def run(*a, input=None, timeout=120, extra_env=None):
     return Result(rc, out or "", "[exit code %s] %s" % (rc, err or ""))
 
 
+def _clip(t, head=2500, tail=1200):
+    return t if len(t) <= head + tail else t[:head] + "\n   [... cut ...]\n" + t[-tail:]
+
+
 def check(name, ok, detail=""):
-    print(("  ok    " if ok else "  FAIL  ") + name + ("" if ok else "   -> " + detail.strip()[-2500:]), flush=True)
+    print(("  ok    " if ok else "  FAIL  ") + name + ("" if ok else "   -> " + _clip(detail.strip())), flush=True)
     if not ok:
         failed.append(name)
 
@@ -111,15 +115,15 @@ r = run("t_child.py", timeout=60); check("sys.executable starts nython again", "
 write("t_pool.py", "import faulthandler, logging, multiprocessing as mp, os, sys\n"
       "faulthandler.dump_traceback_later(%d, exit=True)      # a hang prints every thread's stack to stderr\n"
       "def say(*a): print(*a, file=sys.stderr, flush=True)\n"
-      "def sq(x): return x * x\n"
-      "def up(): say('worker', os.getpid(), 'up')\n"
+      "def sq(x):\n    say('worker', os.getpid(), 'got', x)\n    return x * x\n"
+      "def up():\n    say('worker', os.getpid(), 'up')\n    faulthandler.dump_traceback_later(%d, exit=True)\n"
       "if __name__ == '__main__':\n"
       "    mp.log_to_stderr(logging.INFO)\n"
       "    say('parent', os.getpid(), 'creating the pool')\n"
       "    pool = mp.get_context('spawn').Pool(2, initializer=up)\n"
       "    say('pool created')\n"
       "    print('pool', pool.map(sq, range(5)), flush=True)\n"
-      "    pool.close(); pool.join(); say('pool closed')\n" % (POOL_TIMEOUT - 25))
+      "    pool.close(); pool.join(); say('pool closed')\n" % (POOL_TIMEOUT - 35, POOL_TIMEOUT - 25))
 r = run("t_pool.py", timeout=POOL_TIMEOUT); check("multiprocessing (spawn) Pool", "pool [0, 1, 4, 9, 16]" in r.stdout, r.stdout + r.stderr)
 write("t_proc.py", "import multiprocessing as mp\n"
       "if __name__ == '__main__':\n"
