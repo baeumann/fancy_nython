@@ -762,7 +762,22 @@ def _py_run_module(target):
     runpy._run_module_as_main(target, alter_argv=True)
 
 
+def _mp_windows_fix():
+    """On Windows multiprocessing.spawn leaves the main script out of what it sends to a child when sys.frozen is set
+    (it assumes a py2exe-style program).  nython is frozen but does run a script, and without it the child cannot find
+    the functions of `__main__` ("Can't get attribute 'f' on <module '__main__'>"), so Pool workers die at once."""
+    if FROZEN and os.name == "nt":
+        try:
+            import multiprocessing.spawn as sp
+            sp.WINEXE = False
+            sp.WINSERVICE = False
+        except Exception:
+            pass
+
+
 def _py_main_module(path=None):
+    if path:
+        _mp_windows_fix()
     m = types.ModuleType("__main__")
     m.__builtins__, m.__spec__, m.__cached__ = builtins, None, None
     if path: m.__file__ = os.path.abspath(path)
