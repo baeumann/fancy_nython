@@ -97,10 +97,26 @@ p = write("job.py", """
         with mp.get_context("spawn").Pool(2) as pool: print("pool", pool.map(sq, range(5)))
         q = mp.get_context("spawn").Queue(); pr = mp.get_context("spawn").Process(target=q.put, args=("via process",)); pr.start(); print(q.get(timeout=30)); pr.join()
     """)
-r = run(p, "a", "b", timeout=180)
-check("script + args", "args ['a', 'b']" in r.stdout, r.stdout + r.stderr)
-check("sys.executable starts nython again", "child 2" in r.stdout, r.stdout + r.stderr)
-check("multiprocessing (spawn) Pool and Process", "pool [0, 1, 4, 9, 16]" in r.stdout and "via process" in r.stdout, r.stdout + r.stderr)
+r = run("-c", "import sys, os; print('sys.executable', sys.executable); print('base', getattr(sys, '_base_executable', None)); "
+        "print('orig_argv', getattr(sys, 'orig_argv', None)); print('onefile env', [k for k in os.environ if 'NUITKA' in k])")
+print("  info  " + r.stdout.replace("\n", "\n        ").strip(), flush=True)
+
+write("t_args.py", "import sys\nprint('args', sys.argv[1:])\n")
+r = run("t_args.py", "a", "b", timeout=60); check("script + args", "args ['a', 'b']" in r.stdout, r.stdout + r.stderr)
+write("t_child.py", "import sys, subprocess\n"
+      "r = subprocess.run([sys.executable, '-c', \"print('child', 1+1)\"], capture_output=True, text=True, timeout=45)\n"
+      "print(r.stdout.strip(), r.stderr[-300:])\n")
+r = run("t_child.py", timeout=60); check("sys.executable starts nython again", "child 2" in r.stdout, r.stdout + r.stderr)
+write("t_pool.py", "import multiprocessing as mp\n"
+      "def sq(x): return x * x\n"
+      "if __name__ == '__main__':\n"
+      "    with mp.get_context('spawn').Pool(2) as pool: print('pool', pool.map(sq, range(5)))\n")
+r = run("t_pool.py", timeout=90); check("multiprocessing (spawn) Pool", "pool [0, 1, 4, 9, 16]" in r.stdout, r.stdout + r.stderr)
+write("t_proc.py", "import multiprocessing as mp\n"
+      "if __name__ == '__main__':\n"
+      "    ctx = mp.get_context('spawn'); q = ctx.Queue(); pr = ctx.Process(target=q.put, args=('via process',)); pr.start()\n"
+      "    print(q.get(timeout=30)); pr.join()\n")
+r = run("t_proc.py", timeout=90); check("multiprocessing (spawn) Process", "via process" in r.stdout, r.stdout + r.stderr)
 
 r = run("-m", "json.tool", input='{"b": 1, "a": [1, 2]}'); check("-m json.tool", '"a": [' in r.stdout, r.stdout + r.stderr)
 write("test_one.py", "import unittest\nclass T(unittest.TestCase):\n    def test_a(self): self.assertTrue(True)\n")
